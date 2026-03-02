@@ -5,17 +5,18 @@ error_reporting(E_ALL);
 ini_set('display_errors', '1');
 
 
-require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/favorites.php';
+require_once __DIR__ . '/auth.php'; // gestion connexion
+require_once __DIR__ . '/favorites.php'; // gestion favoris
 
 
-$lang = $_GET['lang'] ?? 'en';
-$base = "https://api.tcgdex.net/v2/" . rawurlencode($lang);
-$itemsPerPageDefault = 24;
+$lang = $_GET['lang'] ?? 'en'; // langue par défaut anglais
+$base = "https://api.tcgdex.net/v2/" . rawurlencode($lang); // base de l'api
+$itemsPerPageDefault = 24; // nb cartes par page par défaut
 
-$user = current_user();
+$user = current_user(); // utilisateur connecté ou null
 
 
+// appeler l'api, récupérer du json
 function fetchJson(string $url): array {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -50,36 +51,44 @@ function fetchJson(string $url): array {
     return $json;
 }
 
+// raccourci pour échapper le html
 function h(string $s): string {
     return htmlspecialchars($s, ENT_QUOTES);
 }
 
+// construit l'url de l'image
 function imgFromBase(?string $base, string $size = 'low'): ?string {
     if (!$base) return null;
     $size = ($size === 'high') ? 'high' : 'low';
     return rtrim($base, '/') . "/{$size}.png";
 }
 
+// construit query string pour l'api tcgdex
 function buildTcgdexQuery(array $in): string {
     $params = [];
 
+    // recherche par nom
     if (!empty($in['q'])) {
         $q = trim((string)$in['q']);
         if ($q !== '') $params['name'] = 'like:' . $q;
     }
 
+    // filtre type
     if (!empty($in['type']) && $in['type'] !== 'all') {
         $params['types'] = 'eq:' . (string)$in['type'];
     }
 
+    // filtre rareté
     if (!empty($in['rarity']) && $in['rarity'] !== 'all') {
         $params['rarity'] = 'eq:' . (string)$in['rarity'];
     }
 
+    // tri
     $sort = $in['sort'] ?? 'name_asc';
     $params['sort:field'] = 'name';
     $params['sort:order'] = ($sort === 'name_desc') ? 'DESC' : 'ASC';
 
+    // pagination
     $page = max(1, (int)($in['page'] ?? 1));
     $ipp  = max(6, min(60, (int)($in['ipp'] ?? 24)));
 
@@ -89,6 +98,7 @@ function buildTcgdexQuery(array $in): string {
     return http_build_query($params);
 }
 
+// récupération paramètres get
 $view = $_GET['view'] ?? 'list';
 $page = max(1, (int)($_GET['page'] ?? 1));
 $ipp  = max(6, min(60, (int)($_GET['ipp'] ?? $itemsPerPageDefault)));
@@ -98,9 +108,10 @@ $type   = (string)($_GET['type'] ?? 'all');
 $rarity = (string)($_GET['rarity'] ?? 'all');
 $sort   = (string)($_GET['sort'] ?? 'name_asc');
 
-$favoritesOnly = !empty($_GET['favorites']);
-$hideNoImage   = !empty($_GET['hideNoImage']);
+$favoritesOnly = !empty($_GET['favorites']); // mode favoris activé ?
+$hideNoImage   = !empty($_GET['hideNoImage']); // cacher les cartes sans image ?
 
+// liste types select
 $typesList = [
     'all' => 'Tous',
     'Grass' => 'Plante',
@@ -116,6 +127,7 @@ $typesList = [
     'Colorless' => 'Normal',
 ];
 
+// liste rareté select
 $raritiesCommon = [
     'all' => 'Toutes',
     'Common' => 'Common',
@@ -127,7 +139,6 @@ $raritiesCommon = [
     'Promo' => 'Promo',
 ];
 
-// ====== RENDER ======
 try {
     header('Content-Type: text/html; charset=utf-8');
     ?>
@@ -151,15 +162,18 @@ try {
   </div>
 
   <div class="lang">
+    <!-- changer la langue -->
     <a class="<?= $lang==='fr' ? 'active' : '' ?>" href="?<?= h(http_build_query(array_merge($_GET, ['lang'=>'fr']))) ?>">FR</a>
     <a class="<?= $lang==='en' ? 'active' : '' ?>" href="?<?= h(http_build_query(array_merge($_GET, ['lang'=>'en']))) ?>">EN</a>
 
     <?php if ($user): ?>
+      <!-- utilisateur connecté -->
       <span style="color:rgba(232,238,247,.8);margin:0 10px;">@<?= h($user['username']) ?></span>
       <a class="<?= $favoritesOnly ? 'active' : '' ?>" href="?<?= h(http_build_query(array_merge($_GET, ['view'=>'list','favorites'=>1,'page'=>1]))) ?>">★ Favoris</a>
       <a href="?<?= h(http_build_query(array_merge($_GET, ['view'=>'list','favorites'=>0,'page'=>1]))) ?>">Toutes</a>
       <a href="logout.php">Logout</a>
     <?php else: ?>
+      <!-- utilisateur pas connecté -->
       <a href="login.php">Login</a>
       <a href="register.php">Register</a>
     <?php endif; ?>
@@ -168,11 +182,12 @@ try {
 
 <main class="container">
 <?php if ($view === 'card'): ?>
+  <!-- détail d'une carte -->
   <?php
     $id = (string)($_GET['id'] ?? '');
     if ($id === '') throw new RuntimeException("ID manquant.");
 
-    $detail = fetchJson($base . "/cards/" . rawurlencode($id));
+    $detail = fetchJson($base . "/cards/" . rawurlencode($id)); // api pour une carte
 
     $name    = (string)($detail['name'] ?? $id);
     $imgHigh = imgFromBase($detail['image'] ?? null, 'high') ?? imgFromBase($detail['image'] ?? null, 'low');
@@ -182,9 +197,8 @@ try {
     $setName = $detail['set']['name'] ?? null;
 
     $isFav = false;
-    if ($user) $isFav = is_favorite((int)$user['id'], $id);
+    if ($user) $isFav = is_favorite((int)$user['id'], $id); // check favori
 
-    // paramètres pour retour à la liste
     $returnParams = $_GET;
     $returnParams['view'] = 'list';
     unset($returnParams['id']);
@@ -214,6 +228,7 @@ try {
       </div>
 
       <?php if ($user): ?>
+        <!-- ajouter/retirer des favoris -->
         <form method="POST" action="toggle_fav.php" style="margin:10px 0;">
           <input type="hidden" name="card_id" value="<?= h($id) ?>">
           <input type="hidden" name="redirect" value="<?= h($_SERVER['REQUEST_URI']) ?>">
@@ -252,7 +267,9 @@ try {
   </section>
 
 <?php else: ?>
+  <!-- mode liste de cartes -->
   <section class="panel">
+    <!-- formulaire de filtres -->
     <form class="filters" method="GET" action="">
       <input type="hidden" name="view" value="list">
       <input type="hidden" name="lang" value="<?= h($lang) ?>">
@@ -320,7 +337,7 @@ try {
   </section>
 
   <?php
-    // Paramètres de base pour liens
+    // paramètres de base pour les liens
     $baseParams = [
         'view' => 'list',
         'lang' => $lang,
@@ -333,30 +350,29 @@ try {
     ];
     if ($favoritesOnly) $baseParams['favorites'] = 1;
 
-    // ====== CHARGEMENT DES CARTES ======
     $cards = [];
 
     if ($favoritesOnly) {
+        // mode favoris : récupère les ids depuis la bdd
         if (!$user) {
             $cards = [];
         } else {
-            // On charge les favoris depuis MySQL puis on fetch le détail de chaque carte
-            $ids = favorite_ids((int)$user['id']);
+            $ids = favorite_ids((int)$user['id']); // récupère les ids des favoris
 
-            // Option simple : pagination locale sur favoris
             $start = ($page - 1) * $ipp;
-            $slice = array_slice($ids, $start, $ipp);
+            $slice = array_slice($ids, $start, $ipp); // pagination manuelle
 
+            // pour chaque id, on appelle l'api (pas optimal mais bon)
             foreach ($slice as $fid) {
                 try {
                     $cards[] = fetchJson($base . "/cards/" . rawurlencode($fid));
                 } catch (Throwable $e) {
-                    // si une carte n'existe plus, on ignore
+                    //ignore les erreurs pour pas casser la page
                 }
             }
         }
     } else {
-        // Liste normale via /cards avec filtres (rapide)
+        // mode normal : construit la requête et on appelle l'api
         $query = buildTcgdexQuery([
             'q' => $q,
             'type' => $type,
@@ -371,11 +387,10 @@ try {
 
         $cards = $list;
         if (isset($list['data']) && is_array($list['data'])) {
-            $cards = $list['data'];
+            $cards = $list['data']; // l'api renvoie parfois un champ "data"
         }
     }
 
-    // Pager
     $prev = max(1, $page - 1);
     $next = $page + 1;
   ?>
@@ -397,6 +412,7 @@ try {
     </div>
   </section>
 
+  <!-- affichage des cartes en grille -->
   <section class="grid">
     <?php if (!is_array($cards) || count($cards) === 0): ?>
       <div class="empty">
@@ -410,19 +426,18 @@ try {
           $id = (string)($c['id'] ?? '');
           $name = (string)($c['name'] ?? 'Sans nom');
 
-          // images (low puis high)
           $img = imgFromBase($c['image'] ?? null, 'low') ?? imgFromBase($c['image'] ?? null, 'high');
 
           if ($hideNoImage && !$img) {
-              continue; // masque les cartes sans image si option cochée
+              continue; //saute les cartes sans image si l'option est activée
           }
 
-          // Rarete: sur favoris (détail), ok. Sur liste, peut manquer.
           $rar = $c['rarity'] ?? null;
           $types = $c['types'] ?? [];
           $typeLabel = (is_array($types) && count($types) > 0) ? (string)$types[0] : null;
         ?>
 
+        <!-- chaque carte est un lien vers sa page détail -->
         <a class="card" href="?<?= h(http_build_query(array_merge($baseParams, ['view'=>'card', 'id'=>$id]))) ?>">
           <div class="card-img">
             <?php if ($img): ?>
@@ -464,6 +479,7 @@ try {
 </html>
 <?php
 } catch (Throwable $e) {
+    // erreur: affiche un message propre
     http_response_code(500);
     header('Content-Type: text/plain; charset=utf-8');
     echo "Erreur: " . $e->getMessage();
